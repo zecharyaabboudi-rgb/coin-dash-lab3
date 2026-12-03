@@ -3,13 +3,14 @@ class CoinDash extends Phaser.Scene {
   constructor() { super('CoinDash'); }
 
   create() {
+    this.cameras.main.resetFX();
     const c = COIN_DASH;
     this.score = 0;
     this.finished = false;
     this.deadline = this.time.now + c.roundSeconds * 1000;
     this.physics.world.setBounds(0, 44, c.width, c.height - 44);
     this.add.grid(c.width / 2, c.height / 2, c.width, c.height, 40, 40,
-      c.colors.background, 1, 0x24334b, 0.45);
+      c.colors.background, 1, c.theme.gridLine, c.theme.gridAlpha);
     this.hud = this.add.text(18, 12, '', { font: '18px monospace', color: '#ffffff' });
     this.player = this.add.rectangle(c.width / 2, c.height / 2, 24, 24, c.colors.player);
     this.physics.add.existing(this.player);
@@ -35,6 +36,58 @@ class CoinDash extends Phaser.Scene {
     this.cursors = this.input.keyboard.createCursorKeys();
     this.keys = this.input.keyboard.addKeys('W,A,S,D,R');
     this.input.keyboard.on('keydown-R', () => this.scene.restart());
+    this.setupRetroTheme();
+  }
+
+  // Retro arcade look: chunky outlines, amber monospace HUD, scanlines, hit/coin effects.
+  setupRetroTheme() {
+    const c = COIN_DASH, t = c.theme;
+    this.fxLastScore = this.score;
+    this.fxHitDone = false;
+    this.player.setStrokeStyle(t.outlineWidth, t.outline);
+    this.coin.setStrokeStyle(t.outlineWidth, t.outline);
+    this.drones.getChildren().forEach((d) => d.setStrokeStyle(t.outlineWidth, t.outline));
+    this.hud.setStyle({ fontFamily: t.fontFamily, fontSize: t.hudFontSize, fontStyle: 'bold', color: t.hudColor })
+      .setShadow(2, 2, t.hudShadow, 0, false, true).setDepth(20);
+    if (t.scanlines) {
+      const g = this.add.graphics().setDepth(10);
+      g.fillStyle(t.scanlineColor, t.scanlineAlpha);
+      for (let y = 0; y < c.height; y += t.scanlineGap) g.fillRect(0, y, c.width, 1);
+    }
+  }
+
+  // Runs once when the round ends: shake + red flash only if the player is touching a drone.
+  retroHitFx() {
+    this.fxHitDone = true;
+    const p = this.player.getBounds();
+    const hit = this.drones.getChildren().some((d) =>
+      Phaser.Geom.Intersects.RectangleToRectangle(p, d.getBounds()));
+    if (!hit) return;
+    const t = COIN_DASH.theme, rgb = t.hitFlashRGB;
+    this.cameras.main.shake(t.hitShakeMs, t.hitShakeIntensity);
+    this.cameras.main.flash(t.hitFlashMs, rgb[0], rgb[1], rgb[2]);
+  }
+
+  retroUpdateFx() {
+    if (this.score > this.fxLastScore) this.retroFloatText(this.player.x, this.player.y - 18);
+    this.fxLastScore = this.score;
+    if (this.finished && !this.fxHitDone) this.retroHitFx();
+  }
+
+  retroFloatText(x, y) {
+    const t = COIN_DASH.theme;
+    const txt = this.add.text(x, y, t.floatText, { fontFamily: t.fontFamily, fontSize: '18px', fontStyle: 'bold', color: t.floatColor })
+      .setOrigin(0.5).setDepth(15);
+    this.tweens.add({
+      targets: txt, y: y - t.floatRise, alpha: 0, duration: t.floatMs, ease: 'Cubic.easeOut',
+      onComplete: () => txt.destroy()
+    });
+  }
+
+  retroFinishPanel() {
+    const c = COIN_DASH, t = c.theme;
+    this.add.rectangle(c.width / 2, c.height / 2, 460, 150)
+      .setStrokeStyle(t.panelBorderWidth, t.panelBorder);
   }
 
   placeCoin() {
@@ -50,6 +103,7 @@ class CoinDash extends Phaser.Scene {
   }
 
   update() {
+    this.retroUpdateFx();
     if (this.finished) return;
     const dx = Number(this.cursors.right.isDown || this.keys.D.isDown)
       - Number(this.cursors.left.isDown || this.keys.A.isDown);
@@ -72,6 +126,7 @@ class CoinDash extends Phaser.Scene {
       `${reason}\n${this.score} coins collected\nPress R to try again`,
       { font: '24px monospace', color: '#ffffff', align: 'center', lineSpacing: 12 }
     ).setOrigin(0.5);
+    this.retroFinishPanel();
   }
 }
 window.coinDashGame = new Phaser.Game({
