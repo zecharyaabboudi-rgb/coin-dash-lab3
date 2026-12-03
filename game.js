@@ -59,10 +59,8 @@ class CoinDash extends Phaser.Scene {
   // Runs once when the round ends: shake + red flash only if the player is touching a drone.
   retroHitFx() {
     this.fxHitDone = true;
-    const p = this.player.getBounds();
-    const hit = this.drones.getChildren().some((d) =>
-      Phaser.Geom.Intersects.RectangleToRectangle(p, d.getBounds()));
-    if (!hit) return;
+    // Use the physics bodies (what actually ended the round), not display bounds.
+    if (!this.physics.overlap(this.player, this.drones)) return;
     const t = COIN_DASH.theme, rgb = t.hitFlashRGB;
     this.cameras.main.shake(t.hitShakeMs, t.hitShakeIntensity);
     this.cameras.main.flash(t.hitFlashMs, rgb[0], rgb[1], rgb[2]);
