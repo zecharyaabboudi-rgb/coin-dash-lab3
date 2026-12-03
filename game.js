@@ -38,6 +38,7 @@ class CoinDash extends Phaser.Scene {
     this.input.keyboard.on('keydown-R', () => this.scene.restart());
     this.setupPowerups();
     this.setupRetroTheme();
+    this.setupDifficulty();
   }
 
   // Retro arcade look: chunky outlines, amber monospace HUD, scanlines, hit/coin effects.
@@ -112,7 +113,8 @@ class CoinDash extends Phaser.Scene {
     this.player.body.setVelocity(direction.x, direction.y);
     this.updatePowerups();
     const seconds = Math.max(0, Math.ceil((this.deadline - this.time.now) / 1000));
-    this.hud.setText(`Coins: ${this.score}                       Time: ${seconds}s${this.boostHudText()}`);
+    this.hud.setText(`Coins: ${this.score}     Time: ${seconds}s${this.boostHudText()}`);
+    this.updateDifficulty();
     if (seconds === 0) this.finish('Time is up!');
   }
 
@@ -128,6 +130,7 @@ class CoinDash extends Phaser.Scene {
       { font: '24px monospace', color: '#ffffff', align: 'center', lineSpacing: 12 }
     ).setOrigin(0.5);
     this.retroFinishPanel();
+    this.finishDifficulty();
   }
 
   // ---- Power-ups (option B): speed boost + coin magnet ----
@@ -226,6 +229,92 @@ class CoinDash extends Phaser.Scene {
     if (this.powerupTimer) this.powerupTimer.remove(false);
     this.powerupTimer = null;
     this.removePickup();
+  }
+
+  // --- Difficulty ramp + high score (feature/difficulty) ---
+  setupDifficulty() {
+    const c = COIN_DASH;
+    this.level = 1;
+    this.best = this.loadBest();
+    this.levelHud = this.add.text(c.width - 18, 12, '',
+      { font: '18px monospace', color: '#ffd166' }).setOrigin(1, 0);
+    // Integration: match the retro HUD style when the theme is present.
+    if (c.theme) {
+      this.levelHud.setStyle({ fontFamily: c.theme.fontFamily, fontSize: c.theme.hudFontSize,
+        fontStyle: 'bold', color: c.theme.hudColor }).setShadow(2, 2, c.theme.hudShadow, 0, false, true).setDepth(20);
+    }
+    this.refreshLevelHud();
+  }
+
+  updateDifficulty() {
+    if (this.finished) return;
+    const d = COIN_DASH.difficulty;
+    const elapsed = COIN_DASH.roundSeconds * 1000 - (this.deadline - this.time.now);
+    const level = Math.min(d.maxLevel, 1 + Math.floor(elapsed / (d.levelSeconds * 1000)));
+    while (this.level < level) {
+      this.level++;
+      for (let i = 0; i < d.dronesPerLevel; i++) this.spawnDrone();
+      this.applyDroneSpeed();
+    }
+    this.refreshLevelHud();
+  }
+
+  droneSpeedForLevel() {
+    const d = COIN_DASH.difficulty;
+    return COIN_DASH.droneSpeed * (1 + d.speedStepPercent / 100 * (this.level - 1));
+  }
+
+  applyDroneSpeed() {
+    const speed = this.droneSpeedForLevel();
+    this.drones.getChildren().forEach((drone) => {
+      const v = drone.body.velocity;
+      if (v.length() === 0) v.set(1, 1);
+      v.normalize().scale(speed);
+    });
+  }
+
+  spawnDrone() {
+    const c = COIN_DASH;
+    let x, y, tries = 0;
+    do {
+      x = Phaser.Math.Between(30, c.width - 30);
+      y = Phaser.Math.Between(75, c.height - 30);
+      tries++;
+    } while (tries < 50 && Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y)
+      < c.difficulty.minSpawnDistance);
+    const drone = this.add.rectangle(x, y, 26, 26, c.colors.drone);
+    if (c.theme) drone.setStrokeStyle(c.theme.outlineWidth, c.theme.outline); // match retro outlines
+    this.drones.add(drone);
+    drone.body.setCollideWorldBounds(true).setBounce(1, 1);
+    const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
+    const speed = this.droneSpeedForLevel();
+    drone.body.setVelocity(Math.cos(angle) * speed, Math.sin(angle) * speed);
+  }
+
+  refreshLevelHud() {
+    this.levelHud.setText(`Level ${this.level}  Best: ${Math.max(this.best, this.score)}`);
+  }
+
+  loadBest() {
+    try {
+      const n = parseInt(window.localStorage.getItem(COIN_DASH.difficulty.bestKey), 10);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    } catch (e) { return 0; }
+  }
+
+  saveBest(n) {
+    try { window.localStorage.setItem(COIN_DASH.difficulty.bestKey, String(n)); } catch (e) { /* ignore */ }
+  }
+
+  finishDifficulty() {
+    const c = COIN_DASH;
+    if (this.score > this.best) {
+      this.best = this.score;
+      this.saveBest(this.score);
+      this.add.text(c.width / 2, c.height / 2 + 95, 'New best!',
+        { font: '24px monospace', color: '#ffd166' }).setOrigin(0.5);
+    }
+    this.refreshLevelHud();
   }
 }
 window.coinDashGame = new Phaser.Game({

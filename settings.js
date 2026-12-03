@@ -32,5 +32,13 @@ window.COIN_DASH = {
     floatText: '+1', floatColor: '#ffb000',
     floatRise: 34, floatMs: 600,
     scanlines: true, scanlineGap: 3, scanlineColor: 0x000000, scanlineAlpha: 0.18
+  },
+  difficulty: {
+    levelSeconds: 15,       // a new level starts every N seconds of the round
+    maxLevel: 3,            // level never goes above this
+    speedStepPercent: 15,   // drones get +X% of droneSpeed per level above 1
+    dronesPerLevel: 1,      // extra drones spawned at each level-up
+    minSpawnDistance: 200,  // new drones spawn at least this far from the player (px)
+    bestKey: 'coinDash.best' // localStorage key for the high score
   }
 };
