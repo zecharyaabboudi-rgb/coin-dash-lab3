@@ -31,7 +31,8 @@ class CoinDash extends Phaser.Scene {
       this.score++;
       this.placeCoin();
     });
-    this.physics.add.overlap(this.player, this.drones, () => this.finish('A drone caught you!'));
+    this.physics.add.overlap(this.player, this.drones, (p, drone) => this.onDroneHit(drone));
+    this.setupPowerups();
     this.cursors = this.input.keyboard.createCursorKeys();
     this.keys = this.input.keyboard.addKeys('W,A,S,D,R');
     this.input.keyboard.on('keydown-R', () => this.scene.restart());
@@ -58,14 +59,88 @@ class CoinDash extends Phaser.Scene {
     const direction = new Phaser.Math.Vector2(dx, dy).normalize().scale(COIN_DASH.playerSpeed);
     this.player.body.setVelocity(direction.x, direction.y);
     const seconds = Math.max(0, Math.ceil((this.deadline - this.time.now) / 1000));
-    this.hud.setText(`Coins: ${this.score}                       Time: ${seconds}s`);
+    this.hud.setText(`Coins: ${this.score}                       Time: ${seconds}s${this.shieldHud()}`);
+    this.updatePowerups();
     if (seconds === 0) this.finish('Time is up!');
+  }
+
+  setupPowerups() {
+    const p = COIN_DASH.powerups;
+    this.shieldUntil = 0;
+    this.pickup = null;
+    this.pickupExpire = null;
+    this.shieldRing = this.add.circle(this.player.x, this.player.y, 21)
+      .setStrokeStyle(3, p.color).setVisible(false);
+    this.powerupTimer = this.time.addEvent({
+      delay: p.spawnIntervalMs, loop: true, callback: () => this.spawnPickup()
+    });
+  }
+
+  spawnPickup() {
+    if (this.finished || this.pickup) return;
+    const c = COIN_DASH, p = c.powerups;
+    let x, y, tries = 0;
+    do {
+      x = Phaser.Math.Between(30, c.width - 30);
+      y = Phaser.Math.Between(75, c.height - 30);
+    } while (++tries < 50 &&
+      Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y) < p.minSpawnDistance);
+    const r = p.pickupRadius, pts = [];
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI / 3 * i;
+      pts.push(r + Math.cos(a) * r, r * Math.sin(Math.PI / 3) + Math.sin(a) * r);
+    }
+    this.pickup = this.add.polygon(x, y, pts, p.color).setStrokeStyle(2, 0xffffff);
+    this.tweens.add({ targets: this.pickup, angle: 360, duration: 2000, repeat: -1 });
+    this.pickupExpire = this.time.delayedCall(p.pickupLifetimeMs, () => this.removePickup());
+  }
+
+  removePickup() {
+    if (this.pickupExpire) this.pickupExpire.remove();
+    this.pickupExpire = null;
+    if (this.pickup) this.pickup.destroy();
+    this.pickup = null;
+  }
+
+  isShielded() {
+    return this.time.now < this.shieldUntil;
+  }
+
+  onDroneHit(drone) {
+    if (this.finished) return;
+    if (!this.isShielded()) {
+      this.finish('A drone caught you!');
+      return;
+    }
+    // Shield absorbs the hit: push the drone away from the player.
+    const away = new Phaser.Math.Vector2(drone.x - this.player.x, drone.y - this.player.y);
+    if (away.lengthSq() === 0) away.set(1, 0);
+    away.normalize().scale(COIN_DASH.droneSpeed);
+    drone.body.setVelocity(away.x, away.y);
+  }
+
+  updatePowerups() {
+    if (this.pickup && Phaser.Math.Distance.Between(this.pickup.x, this.pickup.y,
+      this.player.x, this.player.y) < COIN_DASH.powerups.pickupRadius + 14) {
+      this.removePickup();
+      this.shieldUntil = this.time.now + COIN_DASH.powerups.shieldDurationMs;
+    }
+    const left = this.shieldUntil - this.time.now;
+    this.shieldRing.setPosition(this.player.x, this.player.y);
+    // Blink during the last 1.5 s so the player knows it is about to run out.
+    this.shieldRing.setVisible(left > 0 && (left > 1500 || Math.floor(left / 150) % 2 === 0));
+  }
+
+  shieldHud() {
+    const left = this.shieldUntil - this.time.now;
+    return left > 0 ? `   Shield: ${Math.ceil(left / 1000)}s` : '';
   }
 
   finish(reason) {
     if (this.finished) return;
     this.finished = true;
     this.physics.pause();
+    if (this.powerupTimer) this.powerupTimer.remove();
     const c = COIN_DASH;
     this.add.rectangle(c.width / 2, c.height / 2, 460, 150, 0x0a1120, 0.95);
     this.add.text(c.width / 2, c.height / 2,
